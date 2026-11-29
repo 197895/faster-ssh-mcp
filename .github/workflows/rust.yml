@@ -1,0 +1,50 @@
+name: Rust checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            executable: faster-ssh-mcp.exe
+          - os: ubuntu-latest
+            executable: faster-ssh-mcp
+          - os: macos-latest
+            executable: faster-ssh-mcp
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -B scripts/check_release.py
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - name: Test native MCP executable
+        env:
+          FASTER_SSH_RUST_BIN: ${{ github.workspace }}/target/debug/${{ matrix.executable }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+          import sys
+          subprocess.run([sys.executable, "-B", "scripts/smoke_test.py", "--binary", os.environ["FASTER_SSH_RUST_BIN"]], check=True)
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: faster-ssh-mcp-${{ matrix.os }}
+          path: target/release/${{ matrix.executable }}

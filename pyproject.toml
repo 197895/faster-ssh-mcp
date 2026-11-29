@@ -1,18 +1,52 @@
 [build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.10.2,<2"]
+build-backend = "maturin"
 
 [project]
-name = "fast-ssh-mcp"
+name = "faster-ssh-mcp"
 version = "0.2.0"
-description = "SSH MCP server with AsyncSSH connection pooling and Windows remote PTY support"
+description = "Fast SSH MCP server for coding agents, implemented in Rust"
+readme = "README.md"
 requires-python = ">=3.10"
-dependencies = [
-    "asyncssh>=2.14.0",
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "197895" }]
+keywords = ["mcp", "ssh", "codex", "claude", "rust"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS :: MacOS X",
+    "Programming Language :: Rust",
+    "Topic :: Software Development",
+    "Topic :: System :: Networking",
 ]
+dependencies = []
 
-[project.scripts]
-fast-ssh-mcp = "fast_ssh_mcp.__main__:main"
+[project.urls]
+Homepage = "https://github.com/197895/faster-ssh-mcp"
+Repository = "https://github.com/197895/faster-ssh-mcp"
+Documentation = "https://github.com/197895/faster-ssh-mcp#installation"
+Issues = "https://github.com/197895/faster-ssh-mcp/issues"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.maturin]
+bindings = "bin"
+manifest-path = "Cargo.toml"
+strip = true
+locked = true
+include = [
+    { path = "AGENT.md", format = ["sdist", "wheel"] },
+    { path = "RELEASING.md", format = "sdist" },
+    { path = "scripts/*.py", format = "sdist" },
+]
+exclude = ["benchmarks/**", ".venv/**", "dist/**", "tests/**"]
+
+[dependency-groups]
+dev = ["asyncssh>=2.14.0"]
+
+[tool.uv]
+# Local Python development does not build or install the native application.
+# PyPI wheel builds use [build-system] and [tool.maturin] above.
+package = false

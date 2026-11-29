@@ -201,15 +201,19 @@ wheels = [
 ]
 
 [[package]]
-name = "fast-ssh-mcp"
+name = "faster-ssh-mcp"
 version = "0.2.0"
-source = { editable = "." }
-dependencies = [
+source = { virtual = "." }
+
+[package.dev-dependencies]
+dev = [
     { name = "asyncssh" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "asyncssh", specifier = ">=2.14.0" }]
+
+[package.metadata.requires-dev]
+dev = [{ name = "asyncssh", specifier = ">=2.14.0" }]
 
 [[package]]
 name = "pycparser"
