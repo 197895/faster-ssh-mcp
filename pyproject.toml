@@ -38,7 +38,6 @@ strip = true
 locked = true
 include = [
     { path = "AGENT.md", format = ["sdist", "wheel"] },
-    { path = "RELEASING.md", format = "sdist" },
     { path = "scripts/*.py", format = "sdist" },
 ]
 exclude = ["benchmarks/**", ".venv/**", "dist/**", "tests/**"]
