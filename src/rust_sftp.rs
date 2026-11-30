@@ -27,37 +27,84 @@ pub async fn open(
         .map_err(|e| format!("Could not start SFTP: {e}"))
 }
 
+/// Read image bytes over an ordinary SSH exec channel, matching the Python
+/// implementation. Some SSH endpoints provide exec but no working SFTP service.
 pub async fn read_image(
     backend: &crate::rust_backend::RustSshBackend,
     args: &Value,
     path: &str,
     max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
+    let deadline = tokio::time::Instant::now() + crate::rust_transport::timeout(args)?;
+    let mut channel = tokio::time::timeout_at(deadline, backend.open_channel(args))
+        .await
+        .map_err(|_| "Reading remote image timed out.".to_string())??;
     let read = async {
-        let session = open(backend, args).await?;
-        let file = session.open(path).await.map_err(|e| e.to_string())?;
-        if !file
-            .metadata()
-            .await
-            .map_err(|e| e.to_string())?
-            .file_type()
-            .is_file()
-        {
-            return Err("Image path is not a regular file.".to_string());
-        }
-        let mut data = Vec::new();
-        file.take((max_bytes + 1) as u64)
-            .read_to_end(&mut data)
+        let limit = max_bytes
+            .checked_add(1)
+            .ok_or("Image byte limit is too large.")?;
+        let quoted_path = format!("'{}'", path.replace('\'', "'\\''"));
+        let command = format!(
+            "if [ ! -f {quoted_path} ]; then printf '%s\\n' 'Image path is not a regular file.' >&2; exit 24; fi; head -c {limit} -- {quoted_path}"
+        );
+        channel
+            .exec(false, command)
             .await
             .map_err(|e| e.to_string())?;
-        if data.len() > max_bytes {
-            return Err("Remote image exceeds the configured per-image limit.".to_string());
+        channel.eof().await.map_err(|e| e.to_string())?;
+        let mut data = Vec::new();
+        let mut stderr = Vec::new();
+        let mut exit_code = None;
+        loop {
+            match channel.wait().await {
+                Some(russh::ChannelMsg::Data { data: chunk }) => {
+                    if chunk.len() > max_bytes.saturating_sub(data.len()) {
+                        return Err(
+                            "Remote image exceeds the configured per-image limit.".to_string()
+                        );
+                    }
+                    data.extend_from_slice(&chunk);
+                }
+                Some(russh::ChannelMsg::ExtendedData {
+                    data: chunk,
+                    ext: 1,
+                }) => {
+                    let remaining = 4096usize.saturating_sub(stderr.len());
+                    stderr.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+                }
+                Some(russh::ChannelMsg::ExitStatus { exit_status }) => {
+                    exit_code = Some(exit_status)
+                }
+                Some(russh::ChannelMsg::ExitSignal { signal_name, .. }) => {
+                    return Err(format!(
+                        "Remote image read was terminated by {signal_name:?}."
+                    ));
+                }
+                Some(russh::ChannelMsg::Failure) => {
+                    return Err("Remote image read request failed.".to_string());
+                }
+                Some(russh::ChannelMsg::Close) | None => break,
+                _ => {}
+            }
+        }
+        if exit_code != Some(0) {
+            let detail = String::from_utf8_lossy(&stderr);
+            return Err(format!(
+                "Could not read remote image: {}",
+                if detail.trim().is_empty() {
+                    format!("remote command exited with status {exit_code:?}")
+                } else {
+                    detail.trim().to_string()
+                }
+            ));
         }
         Ok(data)
     };
-    tokio::time::timeout(crate::rust_transport::timeout(args)?, read)
-        .await
-        .map_err(|_| "Reading remote image timed out.".to_string())?
+    let outcome = tokio::time::timeout_at(deadline, read).await;
+    // Close on success, timeout, and early size rejection so the channel is not
+    // retained after cancellation and a blocked remote command cannot linger.
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), channel.close()).await;
+    outcome.map_err(|_| "Reading remote image timed out.".to_string())?
 }
 
 async fn copy_sftp(
